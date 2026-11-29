@@ -53,7 +53,7 @@ start_shell() { # start_shell <dir> [env...]
   run_tmux kill-session -t t 2>/dev/null || true
   run_tmux new-session -d -s t -x 120 -y 30 -c "$dir" \
     env -i HOME="$HOME" TERM=xterm-256color PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin \
-    ZDOTDIR="$WORK/zdot" XDG_CACHE_HOME="$WORK/cache" XDG_CONFIG_HOME="$WORK/config" "$@" zsh -i
+    skip_global_compinit=1 ZDOTDIR="$WORK/zdot" XDG_CACHE_HOME="$WORK/cache" XDG_CONFIG_HOME="$WORK/config" "$@" zsh -i
 }
 
 echo "1. the prompt shows"
