@@ -1,0 +1,4 @@
+# No Nerd Font needed: flat colored blocks and plain Unicode icons.
+extends = "modern"
+style = "plain"
+icons = "unicode"

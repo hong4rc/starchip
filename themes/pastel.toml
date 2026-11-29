@@ -1,0 +1,15 @@
+# Pastel: soft colors in separate rounded capsules.
+extends = "modern"
+style = "rounded"
+
+[colors]
+text = "#3b3355"
+user = "#d7bdf5"
+dir = "#bcd7f7"
+git = "#f9c9a8"
+lang = "#bfe8e0"
+docker = "#cdeac0"
+time = "#f6c6dd"
+info = "#fbe5a5"
+ok = "#9fd8a7"
+err = "#f4a3a8"

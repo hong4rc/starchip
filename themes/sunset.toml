@@ -1,0 +1,22 @@
+# Sunset: a warm gradient from violet to gold, one line, powerline arrows.
+extends = "modern"
+style = "arrow"
+two_lines = false
+
+[colors]
+text = "#1b1022"
+user = "#6a4c93"
+dir = "#a1458f"
+git = "#d64f6f"
+lang = "#f0744f"
+docker = "#f7a541"
+time = "#ffd166"
+info = "#ffd166"
+ok = "#ffd166"
+err = "#ff5964"
+
+[blocks.user]
+text = "#fdf0ff"
+
+[blocks.directory]
+text = "#fdf0ff"

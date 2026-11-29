@@ -1,0 +1,63 @@
+# Every default of starchip. A theme or your config only lists what it changes.
+style = "powerline"        # powerline | arrow | rounded | slanted | plain
+icons = "nerd"             # nerd | unicode | ascii
+two_lines = false          # put the prompt character on a line of its own
+blank_line = true          # an empty line before each prompt
+transient = true           # shrink prompts already used to the prompt character
+instant = true             # draw the last prompt while .zshrc is still loading
+shell_integration = true   # OSC 133 prompt marks and OSC 7 directory, for arcade and other terminals
+color_mode = "auto"        # auto | truecolor | 256
+bold = true
+command_timeout = 1000     # milliseconds for a version command such as `node --version`
+git_timeout = 5000         # milliseconds for `git status` (it runs in the background)
+
+left = ["user", "directory", "git", "languages", "docker", "time"]
+right = []
+
+[colors]
+text = "#232634"
+user = "#b58ed6"
+dir = "#7b9ae0"
+git = "#e58d5d"
+lang = "#6fb3cf"
+docker = "#93c573"
+time = "#a4a5e8"
+info = "#e5c890"
+ok = "#a6d189"
+err = "#e78284"
+
+[blocks.user]
+segments = ["vimode", "os", "username", "hostname"]
+color = "user"
+
+[blocks.directory]
+segments = ["directory"]
+color = "dir"
+
+[blocks.git]
+segments = ["git_branch", "git_status", "git_state"]
+color = "git"
+
+[blocks.languages]
+segments = ["bun", "c", "elixir", "elm", "golang", "gradle", "haskell", "java", "julia", "nodejs", "nim", "python", "rust", "scala"]
+color = "lang"
+
+[blocks.docker]
+segments = ["docker_context"]
+color = "docker"
+
+[blocks.time]
+segments = ["time"]
+color = "time"
+
+[blocks.status]
+segments = ["status"]
+color = "err"
+
+[blocks.duration]
+segments = ["duration"]
+color = "info"
+
+[blocks.jobs]
+segments = ["jobs"]
+color = "info"

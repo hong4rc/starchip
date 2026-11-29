@@ -1,0 +1,14 @@
+# Nord.
+extends = "modern"
+
+[colors]
+text = "#2e3440"
+user = "#b48ead"
+dir = "#81a1c1"
+git = "#d08770"
+lang = "#88c0d0"
+docker = "#a3be8c"
+time = "#5e81ac"
+info = "#ebcb8b"
+ok = "#a3be8c"
+err = "#bf616a"

@@ -1,0 +1,14 @@
+# Gruvbox dark.
+extends = "modern"
+
+[colors]
+text = "#282828"
+user = "#d3869b"
+dir = "#83a598"
+git = "#fe8019"
+lang = "#8ec07c"
+docker = "#b8bb26"
+time = "#fabd2f"
+info = "#fabd2f"
+ok = "#b8bb26"
+err = "#fb4934"

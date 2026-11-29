@@ -1,0 +1,23 @@
+# The Catppuccin Frappe powerline prompt this project started from, as it looked in starship.
+extends = "base"
+
+[username]
+show_always = true
+format = "$user "
+
+[directory]
+truncate = 3
+truncation_symbol = "…/"
+format = " $path "
+
+[directory.substitutions]
+Documents = "󰈙 "
+Downloads = " "
+Music = " "
+Pictures = " "
+
+[time]
+format = " ♥ $time "
+
+[python]
+format = " $symbol ($version)($virtualenv) "

@@ -1,0 +1,15 @@
+# Neon: loud saturated colors with slanted edges, for people who like a colorful prompt.
+extends = "modern"
+style = "slanted"
+
+[colors]
+text = "#0d0221"
+user = "#ff2a6d"
+dir = "#05d9e8"
+git = "#f9f871"
+lang = "#d300c5"
+docker = "#39ff14"
+time = "#ff9e00"
+info = "#7b61ff"
+ok = "#39ff14"
+err = "#ff2a6d"

@@ -1,0 +1,42 @@
+# Minimal: no backgrounds, colored words only, the prompt character on its own line.
+extends = "modern"
+style = "plain"
+bold = false
+right = ["status", "duration"]
+
+[blocks.user]
+color = "none"
+text = "user"
+
+[blocks.directory]
+color = "none"
+text = "dir"
+bold = true
+
+[blocks.git]
+color = "none"
+text = "git"
+
+[blocks.languages]
+color = "none"
+text = "lang"
+
+[blocks.docker]
+color = "none"
+text = "docker"
+
+[blocks.time]
+color = "none"
+text = "time"
+
+[blocks.status]
+color = "none"
+text = "err"
+
+[blocks.duration]
+color = "none"
+text = "info"
+
+[blocks.jobs]
+color = "none"
+text = "info"

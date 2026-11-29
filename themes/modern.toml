@@ -1,0 +1,13 @@
+# The Frappe colors with two lines, a prompt character, and the exit status and duration on the right.
+extends = "base"
+two_lines = true
+right = ["status", "duration", "jobs"]
+
+[directory]
+truncate = 3
+
+[character]
+enabled = true
+
+[time]
+format = " $time "

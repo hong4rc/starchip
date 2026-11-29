@@ -1,0 +1,14 @@
+# Tokyo Night.
+extends = "modern"
+
+[colors]
+text = "#1a1b26"
+user = "#bb9af7"
+dir = "#7aa2f7"
+git = "#ff9e64"
+lang = "#7dcfff"
+docker = "#9ece6a"
+time = "#9d7cd8"
+info = "#e0af68"
+ok = "#9ece6a"
+err = "#f7768e"

@@ -1,0 +1,14 @@
+# Catppuccin Mocha, the darkest Catppuccin flavor.
+extends = "modern"
+
+[colors]
+text = "#11111b"
+user = "#cba6f7"
+dir = "#89b4fa"
+git = "#fab387"
+lang = "#74c7ec"
+docker = "#a6e3a1"
+time = "#b4befe"
+info = "#f9e2af"
+ok = "#a6e3a1"
+err = "#f38ba8"

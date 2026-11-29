@@ -1,0 +1,14 @@
+# Catppuccin Latte, for light terminals.
+extends = "modern"
+
+[colors]
+text = "#eff1f5"
+user = "#8839ef"
+dir = "#1e66f5"
+git = "#fe640b"
+lang = "#209fb5"
+docker = "#40a02b"
+time = "#7287fd"
+info = "#df8e1d"
+ok = "#40a02b"
+err = "#d20f39"

@@ -1,0 +1,14 @@
+# Catppuccin Macchiato.
+extends = "modern"
+
+[colors]
+text = "#181926"
+user = "#c6a0f6"
+dir = "#8aadf4"
+git = "#f5a97f"
+lang = "#7dc4e4"
+docker = "#a6da95"
+time = "#b7bdf8"
+info = "#eed49f"
+ok = "#a6da95"
+err = "#ed8796"

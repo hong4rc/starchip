@@ -1,0 +1,17 @@
+# Retro: ASCII only and the 16 basic terminal colors, for any font and any terminal.
+extends = "modern"
+style = "plain"
+icons = "ascii"
+color_mode = "256"
+
+[colors]
+text = "black"
+user = "magenta"
+dir = "blue"
+git = "yellow"
+lang = "cyan"
+docker = "green"
+time = "white"
+info = "bright_yellow"
+ok = "green"
+err = "red"
