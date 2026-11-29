@@ -1,6 +1,7 @@
 //! Language segments: shown when the current directory has a matching file, with the version of
 //! the tool. Versions are cached by the tool's real path and modification time, so a version
-//! manager that switches tools (mise, nvm, pyenv) is picked up on the next prompt.
+//! manager that switches tools (mise, nvm, pyenv) is picked up on the next prompt: the cache key
+//! also covers the version files those managers read.
 
 use crate::cmd;
 use crate::context::Ctx;
@@ -232,22 +233,20 @@ pub fn extract_version(text: &str, marker: &str) -> Option<String> {
 }
 
 /// The `channel` of the nearest rust-toolchain file, up to the repository root.
-fn rust_channel(ctx: &Ctx) -> Option<String> {
+/// The nearest rust-toolchain file, up to the repository root: its `channel`, and whether it
+/// names a toolchain `path` (a directory of programs inside the project).
+fn rust_toolchain(ctx: &Ctx) -> Option<(String, bool)> {
     let stop = ctx.repo().map(|r| r.root.clone());
     for dir in ctx.cwd.ancestors() {
         for name in ["rust-toolchain.toml", "rust-toolchain"] {
-            if let Ok(src) = std::fs::read_to_string(dir.join(name)) {
+            if let Some(src) = super::git::read_small(&dir.join(name), 16 * 1024) {
+                let custom_path = src.lines().any(|l| l.trim_start().starts_with("path"));
                 let line = src
                     .lines()
                     .find_map(|l| l.trim().strip_prefix("channel").map(str::to_string))
                     .unwrap_or_else(|| src.lines().next().unwrap_or("").to_string());
-                return Some(
-                    line.trim()
-                        .trim_start_matches('=')
-                        .trim()
-                        .trim_matches('"')
-                        .to_string(),
-                );
+                let channel = line.trim().trim_start_matches('=').trim().trim_matches('"');
+                return Some((channel.to_string(), custom_path));
             }
         }
         if Some(dir) == stop.as_deref() {
@@ -257,14 +256,58 @@ fn rust_channel(ctx: &Ctx) -> Option<String> {
     None
 }
 
+fn rust_channel(ctx: &Ctx) -> Option<String> {
+    rust_toolchain(ctx).map(|(c, _)| c)
+}
+
+/// Files that version managers (mise, asdf, pyenv, nodenv, jenv, goenv) read to pick a version.
+/// With shims the tool's path stays the same, so these files are part of the cache key.
+fn version_files(lang: &Lang) -> Vec<&'static str> {
+    let mut files = vec![
+        ".tool-versions",
+        "mise.toml",
+        ".mise.toml",
+        "mise.local.toml",
+        ".mise.local.toml",
+    ];
+    files.extend_from_slice(match lang.name {
+        "python" => &[".python-version"][..],
+        "nodejs" => &[".node-version", ".nvmrc"],
+        "java" => &[".java-version", ".sdkmanrc"],
+        "golang" => &[".go-version"],
+        _ => &[],
+    });
+    files
+}
+
+fn version_files_key(lang: &Lang, ctx: &Ctx) -> String {
+    let mut parts = Vec::new();
+    for name in version_files(lang) {
+        let found = ctx.cwd.ancestors().map(|d| d.join(name)).find_map(|p| {
+            let m = p.metadata().ok()?;
+            let t = m
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?;
+            Some(format!("{}@{}", p.display(), t.as_nanos()))
+        });
+        if let Some(f) = found {
+            parts.push(f);
+        }
+    }
+    parts.join(",")
+}
+
 /// A version read from a project file, with no command to run.
 fn file_version(lang: &Lang, ctx: &Ctx) -> Option<String> {
     match lang.name {
         "rust" => rust_channel(ctx).filter(|c| c.starts_with(|ch: char| ch.is_ascii_digit())),
         "gradle" => {
-            let props =
-                std::fs::read_to_string(ctx.cwd.join("gradle/wrapper/gradle-wrapper.properties"))
-                    .ok()?;
+            let props = super::git::read_small(
+                &ctx.cwd.join("gradle/wrapper/gradle-wrapper.properties"),
+                64 * 1024,
+            )?;
             let url = props
                 .lines()
                 .find_map(|l| l.trim().strip_prefix("distributionUrl="))?;
@@ -292,6 +335,7 @@ fn cache_key(lang: &Lang, program: &Path, ctx: &Ctx) -> String {
         // rustc is a rustup proxy whose version depends on the toolchain file of the project.
         env.push(rust_channel(ctx).unwrap_or_default());
     }
+    env.push(version_files_key(lang, ctx));
     format!(
         "{}|{}|{}|{}",
         lang.name,
@@ -320,6 +364,11 @@ pub fn version(lang: &Lang, ctx: &Ctx) -> Version {
     else {
         return Version::NoTool;
     };
+    if lang.name == "rust" && rust_toolchain(ctx).is_some_and(|(_, custom)| custom) {
+        // A toolchain `path` points at programs inside the project; running them on cd would let
+        // a downloaded project run code.
+        return Version::NoTool;
+    }
     let key = cache_key(lang, &program, ctx);
     if let Some(v) = ctx.cache.version(&key) {
         return if v.is_empty() {
@@ -331,13 +380,17 @@ pub fn version(lang: &Lang, ctx: &Ctx) -> Version {
     if !ctx.full {
         return Version::Pending;
     }
-    let found = cmd::run(&program, args, &ctx.cwd, ctx.cfg.command_timeout)
-        .and_then(|o| extract_version(&format!("{}\n{}", o.stdout, o.stderr), lang.marker));
+    let found = match cmd::run_checked(&program, args, &ctx.cwd, ctx.cfg.command_timeout) {
+        // A slow first run (a cold JVM) may work next time: not remembered.
+        Err(cmd::Failure::TimedOut) => return Version::NoTool,
+        Err(cmd::Failure::NotRun) => None,
+        Ok(o) => extract_version(&format!("{}\n{}", o.stdout, o.stderr), lang.marker),
+    };
+    // A failure is remembered too (as an empty version), so a stub such as macOS's
+    // /usr/bin/java without a JDK is not run on every prompt.
+    ctx.cache.put_version(&key, found.as_deref().unwrap_or(""));
     match found {
-        Some(v) => {
-            ctx.cache.put_version(&key, &v);
-            Version::Known(v)
-        }
+        Some(v) => Version::Known(v),
         None => Version::NoTool,
     }
 }

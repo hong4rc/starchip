@@ -218,7 +218,12 @@ pub fn render(name: &str, ctx: &Ctx, keymap: Keymap) -> Option<Out> {
             let branch = if ctx.demo {
                 "main".to_string()
             } else {
-                git::head(ctx.repo()?)?
+                let repo = ctx.repo()?;
+                match git::head(repo) {
+                    Some(b) => b,
+                    None if ctx.full => git::branch_from_git(repo, ctx.cfg.command_timeout)?,
+                    None => return None,
+                }
             };
             (
                 vec![("symbol", t(symbol)), ("branch", t(branch))],
@@ -318,10 +323,8 @@ fn username(o: Opts) -> Option<(Vars, &'static str)> {
     Some((vec![("user", t(user))], " $user "))
 }
 
-fn hostname(o: Opts, symbol: String) -> Option<(Vars, &'static str)> {
-    if o.bool("ssh_only", true) && !is_ssh() {
-        return None;
-    }
+/// The host name, without the domain.
+pub fn host_name() -> Option<String> {
     let mut buf = [0u8; 256];
     // SAFETY: the buffer is valid for its length; the result is NUL-terminated or truncated.
     let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
@@ -330,9 +333,15 @@ fn hostname(o: Opts, symbol: String) -> Option<(Vars, &'static str)> {
     }
     let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
     let host = String::from_utf8_lossy(&buf[..end]);
-    let short = host.split('.').next().unwrap_or("").to_string();
+    Some(host.split('.').next().unwrap_or("").to_string())
+}
+
+fn hostname(o: Opts, symbol: String) -> Option<(Vars, &'static str)> {
+    if o.bool("ssh_only", true) && !is_ssh() {
+        return None;
+    }
     Some((
-        vec![("symbol", t(symbol)), ("host", t(short))],
+        vec![("symbol", t(symbol)), ("host", t(host_name()?))],
         " $symbol$host ",
     ))
 }
@@ -380,7 +389,12 @@ pub fn display_path(ctx: &Ctx, o: Opts) -> String {
             .map(names)
             .unwrap_or_else(|_| names(&ctx.cwd));
         (rel, base.parent().is_some(), false)
-    } else if let Ok(rest) = ctx.cwd.strip_prefix(&ctx.home) {
+    } else if let Some(rest) = ctx
+        .cwd
+        .strip_prefix(&ctx.home)
+        .ok()
+        .filter(|_| ctx.home.parent().is_some())
+    {
         let mut p = vec![home_symbol];
         p.extend(names(rest));
         (p, false, false)
@@ -519,7 +533,7 @@ fn docker(ctx: &Ctx, o: Opts, symbol: String) -> Option<(Vars, &'static str)> {
             let dir = std::env::var_os("DOCKER_CONFIG")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| ctx.home.join(".docker"));
-            let src = std::fs::read_to_string(dir.join("config.json")).ok()?;
+            let src = git::read_small(&dir.join("config.json"), 1024 * 1024)?;
             let json: serde_json::Value = serde_json::from_str(&src).ok()?;
             json.get("currentContext")?.as_str()?.to_string()
         }

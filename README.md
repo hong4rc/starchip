@@ -11,8 +11,9 @@ you change.
 
 - **Fast and never blocking.** The first draw reads files only (2.2 ms against 19.8 ms for
   starship in the same repository). `git status` and `node --version` run in the background and
-  the prompt updates only if something changed. Versions are cached by the tool's path, so
-  switching versions with mise, nvm or pyenv shows up on the next prompt.
+  the prompt updates only if something changed. Versions are cached by the tool's path and the
+  project's version files (`.tool-versions`, `.python-version`, `.nvmrc` and so on), so switching
+  versions with mise, nvm or pyenv shows up on the next prompt.
 - **Easy to theme.** Colors are named once in `[colors]`; the prompt is a list of blocks
   (`left = ["user", "directory", "git", "time"]`); separator colors are worked out for you, so an
   empty block never leaves a stray piece of color.
@@ -42,7 +43,8 @@ eval "$(starchip init zsh)"
 ```
 
 For the instant prompt, also add this line at the **top** of `~/.zshrc` (it does nothing until
-the first shell has started with starchip):
+the first shell has started with starchip). A line that runs `exec` (such as `exec tmux`) must
+come before it:
 
 ```zsh
 [[ -r ${XDG_CACHE_HOME:-$HOME/.cache}/starchip/instant.zsh ]] && source ${XDG_CACHE_HOME:-$HOME/.cache}/starchip/instant.zsh

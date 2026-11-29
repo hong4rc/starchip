@@ -167,3 +167,14 @@ without it: set `STARCHIP_INSTANT=0` before the instant prompt line in that case
 [[ $TERM_PROGRAM == ghostty ]] && STARCHIP_INSTANT=0
 [[ -r ${XDG_CACHE_HOME:-$HOME/.cache}/starchip/instant.zsh ]] && source ${XDG_CACHE_HOME:-$HOME/.cache}/starchip/instant.zsh
 ```
+
+Put any line that runs `exec` (such as `exec tmux`) above the instant prompt line: the program it
+starts would otherwise write into the held-back output. `zsh -ic 'command'` and `zsh -i script`
+skip the instant prompt by themselves.
+
+## Safety in downloaded projects
+
+Entering a directory runs `git status` and version commands in the background. starchip turns off
+`core.fsmonitor` (a command a repository's own config could name), does not run a Rust toolchain
+that a project's `rust-toolchain.toml` points at with `path`, reads `.git` and `HEAD` only when
+they are small regular files, and percent-encodes the directory it reports to the terminal.

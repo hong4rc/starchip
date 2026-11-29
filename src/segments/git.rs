@@ -11,6 +11,23 @@ pub struct Repo {
     pub git_dir: PathBuf,
 }
 
+/// Reads a small regular file. A `.git` or `HEAD` that is a FIFO, a device or a huge file
+/// (planted in a downloaded project) must not hang or bloat the prompt.
+pub fn read_small(path: &Path, limit: u64) -> Option<String> {
+    use std::io::Read;
+    let meta = path.metadata().ok()?;
+    if !meta.is_file() || meta.len() > limit {
+        return None;
+    }
+    let mut s = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(limit)
+        .read_to_string(&mut s)
+        .ok()?;
+    Some(s)
+}
+
 /// Walks up from `cwd` to the first directory holding `.git` (a directory, or a file pointing to
 /// one as in worktrees and submodules).
 pub fn find_repo(cwd: &Path) -> Option<Repo> {
@@ -23,7 +40,7 @@ pub fn find_repo(cwd: &Path) -> Option<Repo> {
                 git_dir: dot,
             });
         }
-        let content = std::fs::read_to_string(&dot).ok()?;
+        let content = read_small(&dot, 4096)?;
         let target = content.strip_prefix("gitdir:")?.trim();
         let git_dir = dir.join(target);
         return Some(Repo {
@@ -36,10 +53,14 @@ pub fn find_repo(cwd: &Path) -> Option<Repo> {
 
 /// The branch name, or the short commit hash when HEAD is detached.
 pub fn head(repo: &Repo) -> Option<String> {
-    let head = std::fs::read_to_string(repo.git_dir.join("HEAD")).ok()?;
+    let head = read_small(&repo.git_dir.join("HEAD"), 4096)?;
     let head = head.trim();
     if let Some(r) = head.strip_prefix("ref:") {
         let r = r.trim();
+        // Reftable repositories keep a placeholder here; the branch then needs git itself.
+        if r == "refs/heads/.invalid" {
+            return None;
+        }
         return Some(r.strip_prefix("refs/heads/").unwrap_or(r).to_string());
     }
     Some(head.chars().take(7).collect())
@@ -48,11 +69,7 @@ pub fn head(repo: &Repo) -> Option<String> {
 /// An operation in progress: rebase, merge, cherry-pick and so on, with its progress.
 pub fn state(repo: &Repo) -> Option<String> {
     let g = &repo.git_dir;
-    let read_num = |p: PathBuf| {
-        std::fs::read_to_string(p)
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-    };
+    let read_num = |p: PathBuf| read_small(&p, 64).and_then(|s| s.trim().parse::<u32>().ok());
     let progress = |dir: &str, cur: &str, end: &str| match (
         read_num(g.join(dir).join(cur)),
         read_num(g.join(dir).join(end)),
@@ -202,8 +219,12 @@ impl Status {
 /// Runs `git status`. Older git versions without `--show-stash` are retried without it.
 pub fn status(repo: &Repo, timeout: Duration) -> Option<Status> {
     let git = cmd::which("git")?;
+    // core.fsmonitor from a repository's own config is a command git would run: a downloaded
+    // project could run code just because you cd into it. It is turned off here.
     let base = [
         "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
         "status",
         "--porcelain=v2",
         "--branch",
@@ -217,9 +238,54 @@ pub fn status(repo: &Repo, timeout: Duration) -> Option<Status> {
     out.success.then(|| Status::parse(&out.stdout))
 }
 
+/// The branch of a reftable repository, from git itself (background render only).
+pub fn branch_from_git(repo: &Repo, timeout: Duration) -> Option<String> {
+    let git = cmd::which("git")?;
+    let args = ["--no-optional-locks", "branch", "--show-current"];
+    let out = cmd::run(&git, &args, &repo.root, timeout)?;
+    let b = out.stdout.trim();
+    (out.success && !b.is_empty()).then(|| b.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repository_cannot_run_its_fsmonitor_hook() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let marker = root.join("ran");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap()
+        };
+        git(&["init", "-q"]);
+        let hook = root.join("hook.sh");
+        std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::process::Command::new("chmod")
+            .arg("+x")
+            .arg(&hook)
+            .status()
+            .unwrap();
+        git(&["config", "core.fsmonitor", hook.to_str().unwrap()]);
+        let repo = find_repo(root).unwrap();
+        assert!(status(&repo, Duration::from_secs(10)).is_some());
+        assert!(!marker.exists(), "the repository's fsmonitor hook ran");
+    }
+
+    #[test]
+    fn special_files_are_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big");
+        std::fs::write(&big, vec![b'x'; 10_000]).unwrap();
+        assert!(read_small(&big, 4096).is_none());
+        assert!(read_small(Path::new("/dev/zero"), 4096).is_none());
+        assert!(read_small(dir.path(), 4096).is_none());
+    }
 
     #[test]
     fn parses_porcelain_v2() {

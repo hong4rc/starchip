@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end test of the zsh integration in a private tmux server: the prompt shows, the
 # background render fills in git status, vi normal mode changes the prompt, used prompts shrink,
-# the instant prompt draws while a slow ~/.zshrc loads, and no starchip process is left behind.
+# the instant prompt draws while a slow ~/.zshrc loads, no starchip process is left behind,
+# `zsh -ic` output is not held back, and typing is not blocked by a slow background render.
 # usage: scripts/test-zsh.sh [path/to/starchip]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,7 +16,13 @@ cleanup() { "$TMUX_BIN" -L "$SOCK" kill-server 2>/dev/null || true; rm -rf "$WOR
 trap cleanup EXIT
 
 mkdir -p "$WORK/bin" "$WORK/zdot" "$WORK/cache" "$WORK/config/starchip" "$WORK/repo"
-ln -s "$BIN" "$WORK/bin/starchip"
+# A wrapper, so a test can make the background render slow.
+cat > "$WORK/bin/starchip" <<EOF
+#!/bin/sh
+case " \$* " in *" --full "*) [ -n "\$STARCHIP_TEST_SLOW" ] && sleep 3 ;; esac
+exec "$BIN" "\$@"
+EOF
+chmod +x "$WORK/bin/starchip"
 git -C "$WORK/repo" init -q -b main
 git -C "$WORK/repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo x > "$WORK/repo/untracked.txt"
@@ -88,5 +95,20 @@ screen | grep -q "repo" || fail "no instant prompt during the slow startup"
 wait_for "main ?" "the real prompt did not replace the instant prompt"
 lines=$(screen | grep -c "repo" || true)
 [ "$lines" = 1 ] || fail "the instant prompt was left on screen ($lines prompt lines)"
+
+echo "9. zsh -ic prints its output (the instant prompt does not hold it back)"
+run_tmux send-keys -t t "zsh -ic 'echo from-c-marker'" Enter
+wait_for "^from-c-marker" "zsh -ic output was swallowed"
+sleep 0.3
+if ls -A "$WORK/cache/starchip/instant/" | grep -q '^\.out\.'; then
+  fail "held-back output files were left behind"
+fi
+
+echo "10. typing shows at once while the background render is slow"
+start_shell "$WORK/repo" STARCHIP_TEST_SLOW=1
+wait_for "repo" "no prompt with the slow render"
+run_tmux send-keys -t t "echo typed-early"
+sleep 0.6
+screen | grep -q "typed-early" || fail "typing was blocked by the background render"
 
 echo "all zsh tests passed"

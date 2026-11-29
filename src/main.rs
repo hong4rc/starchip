@@ -11,6 +11,7 @@ mod segments;
 use clap::{Parser, Subcommand, ValueEnum};
 use config::{Config, THEMES};
 use context::Ctx;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -43,11 +44,15 @@ enum Command {
         full: bool,
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         status: i32,
-        /// Milliseconds the last command took
-        #[arg(long)]
-        duration: Option<u64>,
+        /// Milliseconds the last command took (a negative value, after a clock change, is ignored)
+        #[arg(long, allow_hyphen_values = true)]
+        duration: Option<i64>,
         #[arg(long, default_value_t = 0)]
         jobs: u32,
+        /// Set by the background render: prefix the output with this number and end it with
+        /// \x1e, so the shell can drop results of an older prompt
+        #[arg(long)]
+        seq: Option<u64>,
     },
     /// Show the prompt with sample data, to try a theme or a style
     Preview {
@@ -99,7 +104,14 @@ fn main() -> ExitCode {
             status,
             duration,
             jobs,
-        } => prompt(full, status, duration, jobs),
+            seq,
+        } => prompt(
+            full,
+            status,
+            duration.and_then(|d| u64::try_from(d).ok()),
+            jobs,
+            seq,
+        ),
         Command::Preview {
             theme,
             style,
@@ -146,7 +158,11 @@ fn init_zsh() -> ExitCode {
         .replace("__STARCHIP_EXE__", &exe.replace('\'', ""))
         .replace(
             "__STARCHIP_OSC__",
-            if cfg.shell_integration { "1" } else { "0" },
+            if render::integration_on(cfg) {
+                "1"
+            } else {
+                "0"
+            },
         )
         .replace(
             "__STARCHIP_TRANSIENT__",
@@ -163,9 +179,9 @@ fn init_zsh() -> ExitCode {
         }
     } else {
         let _ = std::fs::remove_file(&snippet);
-        let _ = std::fs::remove_dir_all(dir.join("instant"));
+        cache::clear_instant(&dir.join("instant"));
     }
-    print!("{script}");
+    let _ = std::io::stdout().lock().write_all(script.as_bytes());
     ExitCode::SUCCESS
 }
 
@@ -177,7 +193,15 @@ fn segments_used(cfg: &Config) -> Vec<&str> {
         .collect()
 }
 
-fn prompt(full: bool, status: i32, duration: Option<u64>, jobs: u32) -> ExitCode {
+fn prompt(full: bool, status: i32, duration: Option<u64>, jobs: u32, seq: Option<u64>) -> ExitCode {
+    if seq.is_some() {
+        // The background render leads its own process group, so the shell can stop it and every
+        // command it started (git, version commands) with one signal when a newer prompt begins.
+        // SAFETY: setpgid(0, 0) only changes this process's group.
+        unsafe {
+            libc::setpgid(0, 0);
+        }
+    }
     let loaded = config::load(None, Table::new());
     let cfg = &loaded.config;
     let mut ctx = Ctx::new(cfg, current_dir(), full);
@@ -216,7 +240,13 @@ fn prompt(full: bool, status: i32, duration: Option<u64>, jobs: u32) -> ExitCode
             ctx.cache.put_instant(&ctx.cwd, &p.left_insert);
         }
     }
-    print!("{}", p.to_fields());
+    let out = match seq {
+        Some(n) => format!("{n}\x1f{}\x1e", p.to_fields()),
+        None => p.to_fields(),
+    };
+    // One write: the shell reads the result only once it is complete. A shell that stopped
+    // listening (a newer prompt) closes the pipe; that error is expected and ignored.
+    let _ = std::io::stdout().lock().write_all(out.as_bytes());
     ExitCode::SUCCESS
 }
 

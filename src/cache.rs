@@ -39,10 +39,10 @@ fn clean(s: &str) -> String {
         .collect()
 }
 
-/// The instant prompt file of a directory: the path with `/` replaced by `%`, which the zsh
-/// snippet computes the same way without running a program.
+/// The instant prompt file of a directory: the path with `%` doubled and `/` replaced by `%`,
+/// which the zsh snippet computes the same way without running a program.
 pub fn instant_name(cwd: &Path) -> Option<String> {
-    let name = cwd.to_str()?.replace('/', "%");
+    let name = cwd.to_str()?.replace('%', "%%").replace('/', "%");
     (name.len() <= 240).then_some(name)
 }
 
@@ -135,6 +135,10 @@ impl Cache {
         let dir = self.instant_dir();
         let path = dir.join(name);
         if std::fs::read_to_string(&path).is_ok_and(|old| old == prompt) {
+            // Mark it as used, so pruning keeps prompts of directories visited every day.
+            if let Ok(f) = std::fs::File::options().append(true).open(&path) {
+                let _ = f.set_modified(SystemTime::now());
+            }
             return;
         }
         let _ = std::fs::create_dir_all(&dir);
@@ -142,7 +146,9 @@ impl Cache {
         self.prune_instant(&dir);
     }
 
-    /// Once a day, removes instant prompts of directories not visited for 30 days.
+    /// Once a day, removes instant prompts of directories not visited for 30 days, and output
+    /// held back for shells that have ended (a shell that `exec`s another program never gets
+    /// to delete its own).
     fn prune_instant(&self, dir: &Path) {
         let stamp = dir.join(".pruned");
         let day = Duration::from_secs(86_400);
@@ -160,10 +166,34 @@ impl Cache {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
                 let p = e.path();
-                let hidden = e.file_name().to_string_lossy().starts_with('.');
-                if !hidden && !fresh(&p, day * 30) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if let Some(pid) = name
+                    .strip_prefix(".out.")
+                    .and_then(|n| n.parse::<i32>().ok())
+                {
+                    if !process_alive(pid) {
+                        let _ = std::fs::remove_file(p);
+                    }
+                } else if !name.starts_with('.') && !fresh(&p, day * 30) {
                     let _ = std::fs::remove_file(p);
                 }
+            }
+        }
+    }
+}
+
+fn process_alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Removes the saved instant prompts (not the output a running shell is holding back).
+pub fn clear_instant(dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if !e.file_name().to_string_lossy().starts_with('.') {
+                let _ = std::fs::remove_file(e.path());
             }
         }
     }
@@ -174,5 +204,18 @@ pub fn write_atomic(path: &Path, contents: &str) {
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     if std::fs::write(&tmp, contents).is_ok() && std::fs::rename(&tmp, path).is_err() {
         let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instant_names_do_not_collide() {
+        let a = instant_name(Path::new("/a%b")).unwrap();
+        let b = instant_name(Path::new("/a/b")).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(b, "%a%b");
     }
 }

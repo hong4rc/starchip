@@ -38,11 +38,47 @@ impl Prompt {
     }
 }
 
+/// The OSC 7 report of the current directory: `file://host/path`, with every byte outside
+/// `[A-Za-z0-9/._~-]` percent-encoded, so no name can smuggle control characters through it.
+pub fn osc7(cwd: &std::path::Path) -> String {
+    fn encode(url: &mut String, bytes: &[u8]) {
+        for b in bytes {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'_' | b'~' | b'-' => {
+                    url.push(*b as char)
+                }
+                _ => url.push_str(&format!("%{b:02X}")),
+            }
+        }
+    }
+    let mut url = String::from("\x1b]7;file://");
+    encode(
+        &mut url,
+        segments::host_name().unwrap_or_default().as_bytes(),
+    );
+    encode(&mut url, cwd.as_os_str().as_encoded_bytes());
+    url.push('\x07');
+    url
+}
+
+/// Terminals such as the Emacs shell set TERM=dumb and would print escape sequences as text.
+pub fn integration_on(cfg: &crate::config::Config) -> bool {
+    cfg.shell_integration && std::env::var("TERM").map_or(true, |t| t != "dumb")
+}
+
 pub fn render(ctx: &Ctx) -> Prompt {
     let cfg = ctx.cfg;
+    let integration = integration_on(cfg);
+    let dir_report = if integration && !ctx.demo {
+        // Only ESC and BEL are control characters here, and they must reach the terminal; the
+        // percent signs of the encoding are doubled for zsh.
+        zw(&osc7(&ctx.cwd).replace('%', "%%"))
+    } else {
+        String::new()
+    };
     let wrap = |inner: String| -> String {
-        if cfg.shell_integration {
-            format!("{}{inner}{}", zw(MARK_START), zw(MARK_END))
+        if integration {
+            format!("{}{dir_report}{inner}{}", zw(MARK_START), zw(MARK_END))
         } else {
             inner
         }
@@ -274,6 +310,18 @@ mod tests {
         let (ins, normal) = p.split_once('\n').unwrap();
         assert!(!ins.contains('\u{e62b}'));
         assert!(normal.contains('\u{e62b}'));
+    }
+
+    #[test]
+    fn directory_report_encodes_every_unsafe_byte() {
+        let path = std::path::Path::new("/tmp/a b\x1b]0;X\x07/é%");
+        let out = osc7(path);
+        let url = out.rsplit_once("file://").unwrap().1;
+        assert!(
+            url.ends_with("/tmp/a%20b%1B%5D0%3BX%07/%C3%A9%25\x07"),
+            "{out:?}"
+        );
+        assert_eq!(out.matches('\x1b').count(), 1);
     }
 
     #[test]

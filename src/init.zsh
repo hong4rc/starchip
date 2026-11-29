@@ -2,13 +2,13 @@
 # The prompt is drawn at once from fast facts (directory, branch, cached git status), then a
 # background render (git status, versions) replaces it when it differs. Typing is never blocked.
 
-zmodload zsh/datetime 2>/dev/null
+zmodload zsh/datetime zsh/system 2>/dev/null
 autoload -Uz add-zsh-hook add-zle-hook-widget
 setopt prompt_subst prompt_percent
 
 typeset -g __starchip_bin=${commands[starchip]:-'__STARCHIP_EXE__'}
 typeset -gi __starchip_osc=__STARCHIP_OSC__ __starchip_transient_on=__STARCHIP_TRANSIENT__
-typeset -gi __starchip_seq=0 __starchip_fd=-1 __starchip_status=0
+typeset -gi __starchip_seq=0 __starchip_fd=-1 __starchip_pid=0 __starchip_status=0
 typeset -g __starchip_start='' __starchip_last='' __starchip_keymap=main
 typeset -g __starchip_ins='%~ %# ' __starchip_cmd='%~ %# ' __starchip_transient='%# '
 typeset -g __starchip_left='%~ %# ' __starchip_rprompt=''
@@ -35,11 +35,17 @@ __starchip_apply() {
   __starchip_select
 }
 
+# Stops listening to the background render. With `kill`, also stops it and the git or version
+# commands it started (it leads its own process group); without, it finishes and fills the cache.
 __starchip_async_stop() {
   (( __starchip_fd >= 0 )) || return 0
   zle -F $__starchip_fd 2>/dev/null
   exec {__starchip_fd}<&-
   __starchip_fd=-1
+  if [[ $1 == kill ]] && (( __starchip_pid > 0 )); then
+    kill -TERM -- -$__starchip_pid $__starchip_pid 2>/dev/null
+  fi
+  __starchip_pid=0
 }
 
 __starchip_async_done() {
@@ -47,7 +53,7 @@ __starchip_async_done() {
   IFS= read -r -d $'\x1e' -u $fd data
   zle -F $fd 2>/dev/null
   exec {fd}<&-
-  (( fd == __starchip_fd )) && __starchip_fd=-1
+  (( fd == __starchip_fd )) && __starchip_fd=-1 __starchip_pid=0
   [[ ${data%%$'\x1f'*} == $__starchip_seq ]] || return 0
   data=${data#*$'\x1f'}
   [[ -n $data && $data != $__starchip_last ]] || return 0
@@ -58,25 +64,26 @@ __starchip_async_done() {
 }
 zle -N __starchip_async_done
 
+# The render writes its whole result in one go, so the fd turns readable only when it is done
+# and reading it never blocks typing.
 __starchip_async_start() {
-  __starchip_async_stop
+  __starchip_async_stop kill
   (( ++__starchip_seq ))
-  exec {__starchip_fd}< <(
-    print -rn -- "${__starchip_seq}"$'\x1f'
-    "$__starchip_bin" prompt --full "${__starchip_args[@]}" 2>/dev/null
-    print -rn -- $'\x1e'
-  )
+  exec {__starchip_fd}< <(exec "$__starchip_bin" prompt --full --seq=$__starchip_seq "${__starchip_args[@]}" 2>/dev/null)
+  __starchip_pid=${sysparams[procsubstpid]:-0}
   zle -F -w $__starchip_fd __starchip_async_done
 }
 
 __starchip_preexec() {
   __starchip_start=$EPOCHREALTIME
   __starchip_async_stop
-  (( __starchip_osc )) && print -n '\e]133;C\a'
+  (( __starchip_osc )) && print -rn -- $'\e]133;C\a'
 }
 
 __starchip_precmd() {
   local st=$?
+  # The instant prompt's own hook runs first; this covers a ~/.zshrc that replaced precmd_functions.
+  (( $+functions[__starchip_instant_finish] )) && __starchip_instant_finish
   __starchip_status=$st
   __starchip_args=(--status=$st --jobs=${(%):-%j})
   if [[ -n $__starchip_start ]]; then
@@ -85,11 +92,8 @@ __starchip_precmd() {
     __starchip_args+=(--duration=$ms)
     __starchip_start=''
   fi
-  if (( __starchip_osc )); then
-    local url=${PWD//\%/%25}
-    url=${url// /%20}
-    print -n "\e]133;D;$st\a\e]7;file://${HOST}${url}\a"
-  fi
+  # The directory report (OSC 7) is part of the prompt itself, percent-encoded by starchip.
+  (( __starchip_osc )) && print -rn -- $'\e]133;D;'"$st"$'\a'
   __starchip_keymap=main
   local out
   out="$("$__starchip_bin" prompt "${__starchip_args[@]}" 2>/dev/null)"
