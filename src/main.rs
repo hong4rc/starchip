@@ -360,7 +360,7 @@ fn timings() -> ExitCode {
         rows.push((took, name, text));
     }
     ctx.cache.flush();
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
     for (took, name, text) in rows {
         println!("{:>9.2}ms  {name:<15} {text}", took.as_secs_f64() * 1000.0);
     }
