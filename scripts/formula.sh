@@ -11,14 +11,17 @@ sum() { awk -v f="starchip-$1.tar.gz" '$2 == f { print $1 }' "$SUMS"; }
 for t in macos-apple-silicon macos-intel linux-arm64 linux-amd64; do
   [ -n "$(sum "$t")" ] || { echo "no checksum for $t in $SUMS" >&2; exit 1; }
 done
+# Homebrew reads the version from release URLs; a local file:// URL has none, so it is spelled out.
+VERSION_LINE=""
+case "$BASE" in *"$VERSION"*) ;; *) VERSION_LINE="
+  version \"$VERSION\"" ;; esac
 cat <<RUBY
 # Prebuilt binaries rather than build-from-source: starchip publishes an archive for every target
 # this formula supports, and a from-source build would pull the whole Rust toolchain onto a
 # machine that only wants a prompt.
 class Starchip < Formula
   desc "Fast, async, easy-to-theme prompt for zsh"
-  homepage "https://github.com/hong4rc/starchip"
-  version "$VERSION"
+  homepage "https://github.com/hong4rc/starchip"$VERSION_LINE
   license "MIT"
 
   on_macos do
