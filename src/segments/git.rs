@@ -34,19 +34,25 @@ pub fn find_repo(cwd: &Path) -> Option<Repo> {
     for dir in cwd.ancestors() {
         let dot = dir.join(".git");
         let Ok(meta) = dot.metadata() else { continue };
-        if meta.is_dir() {
+        let git_dir = if meta.is_dir() {
+            dot
+        } else {
+            let Some(content) = read_small(&dot, 4096) else {
+                continue;
+            };
+            let Some(target) = content.strip_prefix("gitdir:") else {
+                continue;
+            };
+            dir.join(target.trim())
+        };
+        // Like git, a `.git` without HEAD (an empty or broken folder) is not a repository, and
+        // the search goes on upwards.
+        if git_dir.join("HEAD").is_file() {
             return Some(Repo {
                 root: dir.to_path_buf(),
-                git_dir: dot,
+                git_dir,
             });
         }
-        let content = read_small(&dot, 4096)?;
-        let target = content.strip_prefix("gitdir:")?.trim();
-        let git_dir = dir.join(target);
-        return Some(Repo {
-            root: dir.to_path_buf(),
-            git_dir,
-        });
     }
     None
 }
@@ -275,6 +281,17 @@ mod tests {
         let repo = find_repo(root).unwrap();
         assert!(status(&repo, Duration::from_secs(10)).is_some());
         assert!(!marker.exists(), "the repository's fsmonitor hook ran");
+    }
+
+    #[test]
+    fn a_git_folder_without_head_is_not_a_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let inner = dir.path().join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        assert!(find_repo(&inner).is_none());
+        std::fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert_eq!(find_repo(&inner).unwrap().root, dir.path());
     }
 
     #[test]
