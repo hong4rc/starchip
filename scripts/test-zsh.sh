@@ -71,12 +71,16 @@ echo "5. exit status is passed on (prompt character turns red, not checked by co
 run_tmux send-keys -t t "false" Enter
 wait_for "^❯ false" "second command missing"
 
-echo "6. no starchip process is left running"
+echo "6. error output still reaches the terminal"
+run_tmux send-keys -t t "echo to-stderr-marker >&2" Enter
+wait_for "^to-stderr-marker" "stderr was lost (redirected by the integration)"
+
+echo "7. no starchip process is left running"
 sleep 0.5
 left=$(pgrep -f "$BIN prompt" || true)
 [ -z "$left" ] || fail "starchip processes still running: $left"
 
-echo "7. the instant prompt draws while a slow ~/.zshrc loads"
+echo "8. the instant prompt draws while a slow ~/.zshrc loads"
 ls "$WORK/cache/starchip/instant/" | grep -q repo || fail "no instant prompt was saved"
 start_shell "$WORK/repo" SLOW_RC=1
 sleep 0.4

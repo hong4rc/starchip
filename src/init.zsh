@@ -38,7 +38,7 @@ __starchip_apply() {
 __starchip_async_stop() {
   (( __starchip_fd >= 0 )) || return 0
   zle -F $__starchip_fd 2>/dev/null
-  exec {__starchip_fd}<&- 2>/dev/null
+  exec {__starchip_fd}<&-
   __starchip_fd=-1
 }
 
@@ -46,7 +46,7 @@ __starchip_async_done() {
   local fd=$1 data
   IFS= read -r -d $'\x1e' -u $fd data
   zle -F $fd 2>/dev/null
-  exec {fd}<&- 2>/dev/null
+  exec {fd}<&-
   (( fd == __starchip_fd )) && __starchip_fd=-1
   [[ ${data%%$'\x1f'*} == $__starchip_seq ]] || return 0
   data=${data#*$'\x1f'}
