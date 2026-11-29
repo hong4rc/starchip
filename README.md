@@ -6,7 +6,7 @@ later from a background process. A theme is a short file, and your own config on
 you change.
 
 ```
- anhhong  …/artemic   main-v2 $!?⇡   v1.1.42  ♥ 00:42
+ you  …/project/starchip   main $!?⇡   v1.91.1  ♥ 00:42
 ```
 
 - **Fast and never blocking.** The first draw reads files only (2.2 ms against 19.8 ms for
